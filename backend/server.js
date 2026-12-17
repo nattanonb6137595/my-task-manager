@@ -1,25 +1,33 @@
+
 require("dotenv").config();
 
 const express = require("express");
-
 const cors = require("cors");
-
 const pool = require("./db");
 
 const app = express();
 
+// ========================================
+// 1. MIDDLEWARE
+// ========================================
 
-// Middleware
+const allowedOrigins = (
+    process.env.FRONTEND_URL || "http://127.0.0.1:5500"
+)
+    .split(",")
+    .map(url => url.trim())
+    .filter(Boolean);
+
 app.use(cors({
-    origin: (process.env.FRONTEND_URL || "http://127.0.0.1:5500")
-        .split(",")
-        .map(url => url.trim())
+    origin: allowedOrigins
 }));
 
-app.use(express.json());
+app.use(express.json({ limit: "10kb" }));
 
+// ========================================
+// 2. ROOT ROUTE
+// ========================================
 
-// ตรวจสอบ Server
 app.get("/", (req, res) => {
 
     res.json({
@@ -28,8 +36,10 @@ app.get("/", (req, res) => {
 
 });
 
+// ========================================
+// 3. DATABASE HEALTH CHECK
+// ========================================
 
-// ตรวจสอบ Database
 app.get("/api/health", async (req, res) => {
 
     try {
@@ -43,7 +53,7 @@ app.get("/api/health", async (req, res) => {
 
     } catch (error) {
 
-        console.error(error);
+        console.error("Health check failed:", error.message);
 
         res.status(500).json({
             message: "Database connection failed"
@@ -53,8 +63,10 @@ app.get("/api/health", async (req, res) => {
 
 });
 
+// ========================================
+// 4. INITIALIZE DATABASE
+// ========================================
 
-// สร้างตารางอัตโนมัติ
 async function initializeDatabase() {
 
     await pool.query(`
@@ -66,10 +78,14 @@ async function initializeDatabase() {
         )
     `);
 
+    console.log("Database table initialized");
+
 }
 
+// ========================================
+// 5. GET ALL TASKS
+// ========================================
 
-// GET: ดึงรายการงาน
 app.get("/api/tasks", async (req, res) => {
 
     try {
@@ -84,7 +100,7 @@ app.get("/api/tasks", async (req, res) => {
 
     } catch (error) {
 
-        console.error(error);
+        console.error("GET tasks failed:", error.message);
 
         res.status(500).json({
             message: "Cannot retrieve tasks"
@@ -94,15 +110,21 @@ app.get("/api/tasks", async (req, res) => {
 
 });
 
+// ========================================
+// 6. CREATE TASK
+// ========================================
 
-// POST: เพิ่มรายการงาน
 app.post("/api/tasks", async (req, res) => {
 
     try {
 
-        const title = req.body.title?.trim();
+        const title = req.body?.title?.trim();
 
-        if (!title || title.length > 200) {
+        if (
+            typeof title !== "string" ||
+            title.length === 0 ||
+            title.length > 200
+        ) {
 
             return res.status(400).json({
                 message: "Title must be between 1 and 200 characters"
@@ -121,7 +143,7 @@ app.post("/api/tasks", async (req, res) => {
 
     } catch (error) {
 
-        console.error(error);
+        console.error("POST task failed:", error.message);
 
         res.status(500).json({
             message: "Cannot create task"
@@ -131,18 +153,21 @@ app.post("/api/tasks", async (req, res) => {
 
 });
 
+// ========================================
+// 7. UPDATE TASK
+// ========================================
 
-// PATCH: แก้ไขสถานะงาน
 app.patch("/api/tasks/:id", async (req, res) => {
 
     try {
 
         const id = req.params.id;
+        const completed = req.body?.completed;
 
-        const completed = req.body.completed;
-
-        if (!/^[1-9]\d*$/.test(id) ||
-            !Number.isSafeInteger(Number(id))) {
+        if (
+            !/^[1-9]\d*$/.test(id) ||
+            !Number.isSafeInteger(Number(id))
+        ) {
 
             return res.status(400).json({
                 message: "Invalid task ID"
@@ -178,7 +203,7 @@ app.patch("/api/tasks/:id", async (req, res) => {
 
     } catch (error) {
 
-        console.error(error);
+        console.error("PATCH task failed:", error.message);
 
         res.status(500).json({
             message: "Cannot update task"
@@ -188,16 +213,20 @@ app.patch("/api/tasks/:id", async (req, res) => {
 
 });
 
+// ========================================
+// 8. DELETE TASK
+// ========================================
 
-// DELETE: ลบรายการงาน
 app.delete("/api/tasks/:id", async (req, res) => {
 
     try {
 
         const id = req.params.id;
 
-        if (!/^[1-9]\d*$/.test(id) ||
-            !Number.isSafeInteger(Number(id))) {
+        if (
+            !/^[1-9]\d*$/.test(id) ||
+            !Number.isSafeInteger(Number(id))
+        ) {
 
             return res.status(400).json({
                 message: "Invalid task ID"
@@ -226,7 +255,7 @@ app.delete("/api/tasks/:id", async (req, res) => {
 
     } catch (error) {
 
-        console.error(error);
+        console.error("DELETE task failed:", error.message);
 
         res.status(500).json({
             message: "Cannot delete task"
@@ -236,8 +265,22 @@ app.delete("/api/tasks/:id", async (req, res) => {
 
 });
 
+// ========================================
+// 9. UNKNOWN ROUTE HANDLER
+// ========================================
 
-// Start Server
+app.use((req, res) => {
+
+    res.status(404).json({
+        message: "Route not found"
+    });
+
+});
+
+// ========================================
+// 10. START SERVER
+// ========================================
+
 const PORT = process.env.PORT || 3000;
 
 async function startServer() {
